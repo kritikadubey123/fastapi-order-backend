@@ -21,5 +21,5 @@ The easiest way to run this API is via Docker. Ensure Docker Desktop is running 
 
 1. **Clone the repository:**
    ```bash
-   git clone [https://github.com/yourusername/fastapi-order-backend.git](https://github.com/yourusername/fastapi-order-backend.git)
+   git clone [https://github.com/kritikadubey123/fastapi-order-backend.git](https://github.com/yourusername/fastapi-order-backend.git)
    cd fastapi-order-backend
