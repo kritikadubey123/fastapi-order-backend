@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import models
 from database import engine, get_db
 
@@ -17,8 +17,8 @@ app = FastAPI(
 class ProductCreate(BaseModel):
     name: str
     description: str | None = None
-    price: float
-    stock: int
+    price: float = Field(ge=0)
+    stock: int = Field(ge=0)
 
 class ProductResponse(ProductCreate):
     id: int
@@ -27,7 +27,7 @@ class ProductResponse(ProductCreate):
 
 class OrderCreate(BaseModel):
     product_id: int
-    quantity: int
+    quantity: int = Field(gt=0)
 
 class OrderResponse(BaseModel):
     id: int
@@ -57,23 +57,33 @@ def get_products(skip: int = 0, limit: int = 10, db: Session = Depends(get_db)):
 # --- Order Endpoints ---
 @app.post("/orders/", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
 def create_order(order: OrderCreate, db: Session = Depends(get_db)):
-    """Place an order, verifying stock availability and calculating total price."""
+    """Place an order. Stock is deducted with one atomic conditional UPDATE,
+    so concurrent requests can never oversell."""
     product = db.query(models.Product).filter(models.Product.id == order.product_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
-    
-    if product.stock < order.quantity:
+
+    # Deduct stock only if enough remains, in a single atomic statement
+    updated = (
+        db.query(models.Product)
+        .filter(
+            models.Product.id == order.product_id,
+            models.Product.stock >= order.quantity,
+        )
+        .update(
+            {models.Product.stock: models.Product.stock - order.quantity},
+            synchronize_session=False,
+        )
+    )
+    if updated == 0:
+        db.rollback()
         raise HTTPException(status_code=400, detail="Insufficient stock available")
-    
-    # Deduct stock and calculate total cost
-    product.stock -= order.quantity
-    total = product.price * order.quantity
-    
+
     new_order = models.Order(
         product_id=order.product_id,
         quantity=order.quantity,
-        total_price=total,
-        status="Confirmed"
+        total_price=product.price * order.quantity,
+        status="Confirmed",
     )
     db.add(new_order)
     db.commit()
@@ -81,6 +91,6 @@ def create_order(order: OrderCreate, db: Session = Depends(get_db)):
     return new_order
 
 @app.get("/orders/", response_model=list[OrderResponse])
-def get_orders(db: Session = Depends(get_db)):
-    """Retrieve all customer orders."""
-    return db.query(models.Order).all()
+def get_orders(skip: int = 0, limit: int = 10, db: Session = Depends(get_db)):
+    """Retrieve customer orders with pagination support."""
+    return db.query(models.Order).offset(skip).limit(limit).all()
