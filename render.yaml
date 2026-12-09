@@ -1,20 +1,15 @@
 services:
   - type: web
-    name: store-inventory-api
-    runtime: node
-    rootDir: backend
+    name: fastapi-order-backend
+    runtime: python
     plan: free
-    buildCommand: npm install
-    startCommand: npm start
-    healthCheckPath: /api/health
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: MONGODB_URI
+      - key: DATABASE_URL
         sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: CORS_ORIGIN
-        sync: false
-      - key: RATE_LIMIT_MAX
-        value: "30"
+      - key: SEED_DEMO
+        value: "true"
+      - key: RATE_LIMIT
+        value: "60/minute"

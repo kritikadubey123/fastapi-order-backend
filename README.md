@@ -1,84 +1,104 @@
-# Store Inventory & Order Platform (MERN + Redis)
+# Store Inventory & Order Management API
 
-A full-stack **MERN** (MongoDB, Express, React, Node.js) + **Redis** inventory and order management platform with atomic stock deduction to prevent overselling under concurrent load.
+[![CI](https://github.com/kritikadubey123/fastapi-order-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/kritikadubey123/fastapi-order-backend/actions/workflows/ci.yml)
 
-> Originally prototyped in FastAPI & SQLAlchemy (legacy files preserved in the repository root), this version ports the atomic conditional update pattern to MongoDB, adds Redis caching and rate limiting, and includes a full React + Vite storefront and admin dashboard.
+A concurrency-safe REST API backend built with **FastAPI**, **SQLAlchemy**, **Alembic**, and **PostgreSQL** for managing retail inventory and processing customer orders without overselling.
+
+> **Live Demo:** *(Add your Render URL here once deployed, e.g. `https://fastapi-order-backend.onrender.com/docs` — note: free-tier instances sleep after inactivity, so the first load may take 30–60 seconds.)*
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite (`frontend/`)
-- **Backend:** Node.js, Express, Mongoose (`backend/`)
-- **Database:** MongoDB (atomic `findOneAndUpdate` with `stock >= quantity` and `$inc`)
-- **Cache & Rate Limiting:** Redis (`ioredis`) — caches `GET /api/products` (`X-Cache: HIT/MISS`) and rate-limits `POST /api/orders`
-- **Testing:** Jest, Supertest, `mongodb-memory-server` (real MongoDB concurrency tests)
-- **Deployment Ready:** `render.yaml` (Render), `frontend/vercel.json` (Vercel), `docker-compose.mern.yml`
+- **Framework:** FastAPI (Python 3.11+)
+- **Database & ORM:** PostgreSQL / SQLite, SQLAlchemy 2.x, Alembic migrations
+- **Validation & Config:** Pydantic v2 (`Decimal` currency precision), `pydantic-settings`
+- **Rate Limiting:** `slowapi` on `POST /orders/`
+- **Testing:** Pytest + `pytest-cov` (**14 tests passing, 88% coverage**)
+- **DevOps & CI:** Docker (non-root `python:3.11-slim`), Docker Compose (API + Postgres 16), GitHub Actions
 
-## Key Engineering Highlights
+## Architecture
 
-1. **Zero-Oversell Atomic Stock Deduction (`POST /api/orders`)**
-   - Uses a single atomic `Product.findOneAndUpdate({ _id: productId, stock: { $gte: quantity } }, { $inc: { stock: -quantity } }, { new: true })`.
-   - Verified by a **20-parallel-request concurrency test** against a real MongoDB instance (`stock = 5` -> `5` orders return `201`, `15` return `400`, final stock = `0`).
-2. **Redis Caching & Rate Limiting**
-   - `GET /api/products` caches responses in Redis (`X-Cache: HIT/MISS`) and invalidates automatically on product creation, stock updates, deletion, or order placement.
-   - `POST /api/orders` enforces a per-IP Redis rate limit (`429 Too Many Requests` when exceeded), failing open if Redis is not configured.
-3. **Full-Stack React UI**
-   - **Storefront & Cart:** Searchable product catalog, live stock badges, quick "Buy Now", and multi-item Cart checkout.
-   - **Orders History:** Real-time order log with status and total price.
-   - **Admin Stock View:** Create products, restock/adjust inventory (`-1`, `+5`, `+20`), and delete items.
+```mermaid
+flowchart LR
+    Client["Client / Swagger /docs"] --> API["FastAPI + slowapi"]
+    API -->|"Atomic UPDATE (stock >= qty)"| DB[("PostgreSQL / SQLite")]
+    API -->|"Alembic Migrations"| DB
+```
+
+## How I Prevent Overselling
+
+A naive `SELECT stock` followed by `UPDATE stock = stock - qty` has a race condition: two concurrent buyers can both read `stock = 1`, both pass the check, and oversell into `-1`.
+
+Instead, `POST /orders/` performs **one atomic conditional `UPDATE`** at the database layer:
+
+```python
+updated = (
+    db.query(models.Product)
+    .filter(
+        models.Product.id == order.product_id,
+        models.Product.stock >= order.quantity,
+    )
+    .update(
+        {models.Product.stock: models.Product.stock - order.quantity},
+        synchronize_session=False,
+    )
+)
+```
+
+If `updated == 0`, the transaction rolls back and returns `400 Insufficient stock available (only X left)`. This is verified by `test_concurrent_orders_do_not_oversell` in `test_main.py`, which fires **20 parallel requests** against a stock of **5** via `ThreadPoolExecutor` and asserts exactly **5** `201`s, **15** `400`s, and a final stock of **0**.
 
 ## API Endpoints
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Service, MongoDB, and Redis health check |
-| `GET` | `/api/products` | List products (`?skip=0&limit=50&search=...`) with Redis cache |
-| `POST` | `/api/products` | Create a new product |
-| `PATCH` | `/api/products/:id/stock` | Set (`stock`) or adjust (`delta`) product stock |
-| `DELETE` | `/api/products/:id` | Delete a product |
-| `GET` | `/api/orders` | List orders (`?skip=0&limit=50`) |
-| `POST` | `/api/orders` | Place an order with atomic stock deduction |
+| `GET` | `/health` | Health check (`SELECT 1` DB probe) |
+| `POST` | `/products/` | Create a product (`X-API-Key` optional if `ADMIN_API_KEY` set) |
+| `GET` | `/products/` | List products (`?skip=0&limit=10`, max `100`) |
+| `GET` | `/products/{id}` | Get a product by ID |
+| `PUT` | `/products/{id}` | Replace a product |
+| `PATCH` | `/products/{id}` | Partially update a product |
+| `DELETE` | `/products/{id}` | Delete a product |
+| `POST` | `/orders/` | Place an order (atomic stock deduction + rate limited) |
+| `GET` | `/orders/` | List orders (`?skip=0&limit=10`, max `100`) |
+| `GET` | `/orders/{id}` | Get an order by ID |
 
-## Local Development
+## Running Locally
 
-### Option 1: Docker Compose (MongoDB + Redis + Backend) + Frontend
+### 1. Virtual Environment
 ```bash
-docker compose -f docker-compose.mern.yml up --build -d
-cd frontend
-npm install
-npm run dev
+git clone https://github.com/kritikadubey123/fastapi-order-backend.git
+cd fastapi-order-backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+python seed.py   # optional: inserts 3 demo products
+uvicorn main:app --reload
 ```
-Open `http://localhost:5173`.
+Open Swagger UI at `http://127.0.0.1:8000/docs`.
 
-### Option 2: Run Backend & Frontend Locally
-1. **Backend:**
-   ```bash
-   cd backend
-   cp .env.example .env   # set MONGODB_URI (and optional REDIS_URL)
-   npm install
-   npm run dev
-   ```
-2. **Frontend:**
-   ```bash
-   cd frontend
-   cp .env.example .env   # VITE_API_URL=http://localhost:5000
-   npm install
-   npm run dev
-   ```
-
-## Running Tests (Jest + Supertest + MongoDB Memory Server)
+### 2. Docker Compose (API + PostgreSQL 16)
 ```bash
-cd backend
-npm test
+docker compose up --build
 ```
 
-## Free-Tier Deployment Guide
+## Running Tests
+```bash
+pytest --cov=. --cov-report=term-missing -v
+```
 
-1. **MongoDB Atlas (Database):**
-   - Create a free M0 cluster on [MongoDB Atlas](https://www.mongodb.com/atlas), allow network access (`0.0.0.0/0` for Render), and copy your connection string (`MONGODB_URI`).
-2. **Upstash (Redis, optional but recommended):**
-   - Create a free Redis database on [Upstash](https://upstash.com/) and copy the `rediss://...` URL (`REDIS_URL`).
-3. **Render (Backend API):**
-   - Create a **New Blueprint** or **Web Service** on [Render](https://render.com/) connected to your GitHub repo (`render.yaml` is pre-configured with `rootDir: backend`).
-   - Set environment variables: `MONGODB_URI`, `REDIS_URL`, and `CORS_ORIGIN` (your Vercel URL).
-4. **Vercel (Frontend):**
-   - Import the repo on [Vercel](https://vercel.com/), set **Root Directory** to `frontend`, and add environment variable `VITE_API_URL` pointing to your Render backend URL (e.g. `https://store-inventory-api.onrender.com`).
+## Example `curl` Requests
+
+```bash
+# Health check
+curl http://127.0.0.1:8000/health
+
+# Create a product
+curl -X POST http://127.0.0.1:8000/products/ \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Mechanical Keyboard","description":"RGB switches","price":"75.00","stock":5}'
+
+# Place an order
+curl -X POST http://127.0.0.1:8000/orders/ \
+  -H "Content-Type: application/json" \
+  -d '{"product_id":1,"quantity":2}'
+```
