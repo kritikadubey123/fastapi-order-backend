@@ -5,6 +5,7 @@ const mongoose = require("mongoose");
 const productsRouter = require("./routes/products");
 const ordersRouter = require("./routes/orders");
 const { getRedisStatus } = require("./config/redis");
+const { requireAdminKey } = require("./middleware/adminAuth");
 
 function createApp() {
   const app = express();
@@ -18,6 +19,7 @@ function createApp() {
   app.use(
     cors({
       origin: allowedOrigins.includes("*") ? "*" : allowedOrigins,
+      allowedHeaders: ["Content-Type", "Authorization", "X-Admin-Key"],
       exposedHeaders: ["X-Cache", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
     })
   );
@@ -29,7 +31,12 @@ function createApp() {
       status: "ok",
       mongodb: mongoStates[mongoose.connection.readyState] || "unknown",
       redis: getRedisStatus(),
+      adminProtected: Boolean(process.env.ADMIN_API_KEY),
     });
+  });
+
+  app.post("/api/admin/verify", requireAdminKey, (req, res) => {
+    res.json({ ok: true });
   });
 
   app.use("/api/products", productsRouter);

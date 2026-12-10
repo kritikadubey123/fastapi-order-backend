@@ -66,6 +66,7 @@ beforeEach(async () => {
   await Order.deleteMany({});
   setRedisClient(null);
   process.env.RATE_LIMIT_MAX = "30";
+  delete process.env.ADMIN_API_KEY;
 });
 
 describe("Health & Products API", () => {
@@ -297,5 +298,48 @@ describe("Redis Caching & Rate Limiting", () => {
     expect(r1.status).toBe(201);
     expect(r2.status).toBe(201);
     expect(r3.status).toBe(429);
+  });
+});
+
+describe("Admin API Key Protection", () => {
+  test("blocks product writes without valid X-Admin-Key when ADMIN_API_KEY is set", async () => {
+    process.env.ADMIN_API_KEY = "super-secret-key";
+
+    const noKey = await request(app).post("/api/products").send({
+      name: "Locked Product",
+      price: 50,
+      stock: 5,
+    });
+    expect(noKey.status).toBe(401);
+
+    const verifyFail = await request(app)
+      .post("/api/admin/verify")
+      .set("X-Admin-Key", "wrong-key");
+    expect(verifyFail.status).toBe(401);
+
+    const verifyOk = await request(app)
+      .post("/api/admin/verify")
+      .set("X-Admin-Key", "super-secret-key");
+    expect(verifyOk.status).toBe(200);
+
+    const created = await request(app)
+      .post("/api/products")
+      .set("X-Admin-Key", "super-secret-key")
+      .send({
+        name: "Protected Product",
+        price: 50,
+        stock: 5,
+      });
+    expect(created.status).toBe(201);
+
+    const patchNoKey = await request(app)
+      .patch(`/api/products/${created.body._id}/stock`)
+      .send({ delta: 2 });
+    expect(patchNoKey.status).toBe(401);
+
+    const deleteNoKey = await request(app).delete(
+      `/api/products/${created.body._id}`
+    );
+    expect(deleteNoKey.status).toBe(401);
   });
 });

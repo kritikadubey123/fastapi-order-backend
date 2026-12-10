@@ -17,7 +17,14 @@ export default function App() {
   const [cart, setCart] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
-  // Admin create product form
+  // Admin create product form & Admin API Key lock
+  const [adminKey, setAdminKey] = useState(
+    () => sessionStorage.getItem("adminKey") || ""
+  );
+  const [adminKeyInput, setAdminKeyInput] = useState("");
+  const [adminUnlocked, setAdminUnlocked] = useState(
+    () => Boolean(sessionStorage.getItem("adminKey"))
+  );
   const [newProduct, setNewProduct] = useState({
     name: "",
     description: "",
@@ -152,15 +159,39 @@ export default function App() {
     }
   };
 
+  const handleUnlockAdmin = async (e) => {
+    e.preventDefault();
+    try {
+      await api.verifyAdminKey(adminKeyInput);
+      sessionStorage.setItem("adminKey", adminKeyInput);
+      setAdminKey(adminKeyInput);
+      setAdminKeyInput("");
+      setAdminUnlocked(true);
+      showBanner("success", "Admin Stock View unlocked.");
+    } catch (err) {
+      showBanner("error", err.message);
+    }
+  };
+
+  const handleLockAdmin = () => {
+    sessionStorage.removeItem("adminKey");
+    setAdminKey("");
+    setAdminUnlocked(false);
+    showBanner("success", "Admin Stock View locked.");
+  };
+
   const handleCreateProduct = async (e) => {
     e.preventDefault();
     try {
-      await api.createProduct({
-        name: newProduct.name,
-        description: newProduct.description,
-        price: Number(newProduct.price),
-        stock: parseInt(newProduct.stock, 10),
-      });
+      await api.createProduct(
+        {
+          name: newProduct.name,
+          description: newProduct.description,
+          price: Number(newProduct.price),
+          stock: parseInt(newProduct.stock, 10),
+        },
+        adminKey
+      );
       setNewProduct({ name: "", description: "", price: "", stock: "" });
       showBanner("success", "Product added to MongoDB inventory.");
       await loadProducts(search);
@@ -171,7 +202,7 @@ export default function App() {
 
   const handleAdjustStock = async (id, delta) => {
     try {
-      await api.updateStock(id, { delta });
+      await api.updateStock(id, { delta }, adminKey);
       showBanner("success", `Stock updated (${delta > 0 ? `+${delta}` : delta}).`);
       await loadProducts(search);
     } catch (err) {
@@ -181,7 +212,7 @@ export default function App() {
 
   const handleDeleteProduct = async (id) => {
     try {
-      await api.deleteProduct(id);
+      await api.deleteProduct(id, adminKey);
       showBanner("success", "Product removed.");
       await loadProducts(search);
     } catch (err) {
@@ -412,7 +443,36 @@ export default function App() {
 
       {activeTab === "admin" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-          <form className="panel" onSubmit={handleCreateProduct}>
+          {health?.adminProtected && !adminUnlocked ? (
+            <form className="panel" onSubmit={handleUnlockAdmin} style={{ maxWidth: "460px" }}>
+              <h2>Admin Authentication Required</h2>
+              <p style={{ color: "var(--muted)", marginTop: 0 }}>
+                Enter your Admin API Key to add, restock, or delete products.
+              </p>
+              <div style={{ display: "flex", gap: "10px" }}>
+                <input
+                  className="input"
+                  type="password"
+                  required
+                  placeholder="Enter Admin API Key"
+                  value={adminKeyInput}
+                  onChange={(e) => setAdminKeyInput(e.target.value)}
+                />
+                <button className="btn btn-primary" type="submit">
+                  Unlock
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              {health?.adminProtected && (
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button className="btn btn-secondary" onClick={handleLockAdmin}>
+                    Lock Admin View
+                  </button>
+                </div>
+              )}
+              <form className="panel" onSubmit={handleCreateProduct}>
             <h2>Add New Product</h2>
             <div className="form-grid">
               <input
@@ -528,6 +588,8 @@ export default function App() {
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
       )}
     </div>

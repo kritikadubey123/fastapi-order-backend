@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const Product = require("../models/Product");
 const { getCache, setCache, invalidatePrefix } = require("../config/redis");
+const { requireAdminKey } = require("../middleware/adminAuth");
 
 const router = express.Router();
 const CACHE_PREFIX = "products:list:";
@@ -54,7 +55,7 @@ router.get("/", async (req, res, next) => {
  * POST /api/products
  * Create a new product and invalidate the product list cache.
  */
-router.post("/", async (req, res, next) => {
+router.post("/", requireAdminKey, async (req, res, next) => {
   try {
     const { name, description = "", price, stock } = req.body;
 
@@ -86,7 +87,7 @@ router.post("/", async (req, res, next) => {
  * PATCH /api/products/:id/stock
  * Update stock level (either absolute `stock` or relative `delta`) for Admin view.
  */
-router.patch("/:id/stock", async (req, res, next) => {
+router.patch("/:id/stock", requireAdminKey, async (req, res, next) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -146,7 +147,7 @@ router.patch("/:id/stock", async (req, res, next) => {
  * DELETE /api/products/:id
  * Remove a product from inventory.
  */
-router.delete("/:id", async (req, res, next) => {
+router.delete("/:id", requireAdminKey, async (req, res, next) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
