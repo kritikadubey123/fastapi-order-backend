@@ -225,6 +225,9 @@ export default function App() {
     0
   );
 
+  const totalUnitsInStock = products.reduce((sum, p) => sum + p.stock, 0);
+  const lowOrOutCount = products.filter((p) => p.stock <= 5).length;
+
   const stockBadge = (stock) => {
     if (stock === 0) return <span className="stock-badge out">Out of stock</span>;
     if (stock <= 5) return <span className="stock-badge low">Low: {stock} left</span>;
@@ -253,6 +256,25 @@ export default function App() {
           )}
         </div>
       </header>
+
+      <section className="kpi-grid">
+        <div className="kpi-card">
+          <div className="kpi-label">Catalog Products</div>
+          <div className="kpi-value">{products.length}</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Units In Stock</div>
+          <div className="kpi-value">{totalUnitsInStock}</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Low / Out of Stock</div>
+          <div className="kpi-value">{lowOrOutCount}</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Orders Placed</div>
+          <div className="kpi-value">{orders.length}</div>
+        </div>
+      </section>
 
       <nav className="tabs">
         <button
@@ -363,7 +385,7 @@ export default function App() {
             )}
           </div>
 
-          <aside className="panel">
+          <aside className="panel cart-panel">
             <h2>Order Cart ({cart.length})</h2>
             {cart.length === 0 ? (
               <p className="empty">Your cart is empty.</p>
