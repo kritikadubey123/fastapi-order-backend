@@ -32,8 +32,13 @@ export default function App() {
     stock: "",
   });
 
-  const showBanner = (type, text) => {
-    setBanner({ type, text });
+  const showBanner = (type, text, tab = activeTab) => {
+    setBanner({ type, text, tab });
+  };
+
+  const switchTab = (tab) => {
+    setActiveTab(tab);
+    setBanner(null);
   };
 
   const loadHealth = useCallback(async () => {
@@ -262,15 +267,15 @@ export default function App() {
           <div className="kpi-label">Catalog Products</div>
           <div className="kpi-value">{products.length}</div>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card emerald">
           <div className="kpi-label">Units In Stock</div>
           <div className="kpi-value">{totalUnitsInStock}</div>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card amber">
           <div className="kpi-label">Low / Out of Stock</div>
           <div className="kpi-value">{lowOrOutCount}</div>
         </div>
-        <div className="kpi-card">
+        <div className="kpi-card violet">
           <div className="kpi-label">Orders Placed</div>
           <div className="kpi-value">{orders.length}</div>
         </div>
@@ -279,25 +284,25 @@ export default function App() {
       <nav className="tabs">
         <button
           className={`tab-btn ${activeTab === "store" ? "active" : ""}`}
-          onClick={() => setActiveTab("store")}
+          onClick={() => switchTab("store")}
         >
           Storefront &amp; Cart ({products.length})
         </button>
         <button
           className={`tab-btn ${activeTab === "orders" ? "active" : ""}`}
-          onClick={() => setActiveTab("orders")}
+          onClick={() => switchTab("orders")}
         >
           Orders ({orders.length})
         </button>
         <button
           className={`tab-btn ${activeTab === "admin" ? "active" : ""}`}
-          onClick={() => setActiveTab("admin")}
+          onClick={() => switchTab("admin")}
         >
           Admin Stock View
         </button>
       </nav>
 
-      {banner && (
+      {banner && banner.tab === activeTab && (
         <div className={`banner ${banner.type}`}>
           <span>{banner.text}</span>
           <button className="btn btn-secondary" onClick={() => setBanner(null)}>
