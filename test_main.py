@@ -222,6 +222,10 @@ def test_concurrent_orders_do_not_oversell(tmp_path):
     """20 simultaneous buyers, stock of 5: exactly 5 succeed, nothing oversells."""
     ci_db_url = os.getenv("TEST_DATABASE_URL")
     if ci_db_url:
+        if ci_db_url.startswith("postgres://"):
+            ci_db_url = ci_db_url.replace("postgres://", "postgresql+psycopg2://", 1)
+        elif ci_db_url.startswith("postgresql://"):
+            ci_db_url = ci_db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
         conc_engine = create_engine(ci_db_url)
     else:
         conc_engine = create_engine(
